@@ -6,6 +6,8 @@
  *   FUB_SYSTEM       optional   registered system name (X-System header)
  *   FUB_SYSTEM_KEY   optional   registered system key  (X-System-Key header)
  *   SNAPSHOT_ENABLED optional   "true" to queue the Street-Level Equity Snapshot after a seller lead
+ *   SNAPSHOT_PROMISE optional   when a hand-built snapshot will arrive. Default "within one business day".
+ *                               Shown on the form and in the acknowledgement email, so both always agree.
  *   ALLOWED_ORIGIN   optional   e.g. https://ironcladrealty.ca (defaults to accepting the site's own origin)
  * Optional bindings:
  *   LEADS (KV namespace) — if bound, every submission is also stored as a backup, so nothing is lost if FUB is down.
@@ -21,7 +23,7 @@ function outsideCoverage(text) {
   return !COVERAGE_TOWNS.some(town => t.includes(town));
 }
 
-import { runSnapshot } from "./_lib/snapshot.js";
+import { runSnapshot, sendAck, promiseText, composerLink } from "./_lib/snapshot.js";
 
 const TIMELINE_TAG = {
   "0-3 months": "Timeline-0-3",
@@ -75,7 +77,8 @@ export async function onRequestPost(context) {
     if (timeline === "0-3 months" || timeline === "3-6 months") tags.push("Hot-Seller");
     if (!areaName && outsideCoverage(address)) tags.push("Referral");
     if (env.SNAPSHOT_ENABLED !== "true" || !env.REPLIERS_API_KEY) tags.push("Snapshot-Manual");
-    message = `Street-Level Equity Snapshot request.\nAddress: ${address}\nNeighbourhood picked: ${areaName || "(none)"}\nTimeline: ${timeline || "(none)"}${tags.includes("Referral") ? "\nNote: address looks outside core coverage — referral candidate." : ""}\nPage: ${body.page || ""}`;
+    message = `Street-Level Equity Snapshot request.\nAddress: ${address}\nNeighbourhood picked: ${areaName || "(none)"}\nTimeline: ${timeline || "(none)"}${tags.includes("Referral") ? "\nNote: address looks outside core coverage — referral candidate." : ""}\nPage: ${body.page || ""}` +
+      `\n\nClient was told: snapshot arrives ${promiseText(env)}.\nCompose it: ${composerLink(env.SITE_URL || new URL(request.url).origin, { firstName, email, address })}`;
   } else if (type === "buyer") {
     fubType = "General Inquiry"; source = "Buyer-Lead";
     tags.push("Buyer", "Buyer-Lead");
@@ -135,8 +138,13 @@ export async function onRequestPost(context) {
   }
 
   // ---- Run the snapshot in the background (seller only). The visitor's response is not delayed. ----
-  if (type === "seller" && env.SNAPSHOT_ENABLED === "true" && env.REPLIERS_API_KEY) {
-    waitUntil(runSnapshot(env, { id, email, firstName, address, areaName, timeline }));
+  // If the automatic engine is off, or it runs and can't finish, the client gets an acknowledgement
+  // email with the timeframe instead (sendAck), and the lead carries Snapshot-Manual for Jason.
+  if (type === "seller") {
+    const lead = { id, email, firstName, address, areaName, timeline, site: env.SITE_URL || new URL(request.url).origin };
+    if (env.SNAPSHOT_ENABLED === "true" && env.REPLIERS_API_KEY) waitUntil(runSnapshot(env, lead));
+    else waitUntil(sendAck(env, lead).catch(() => {}));
+    return json({ ok: true, promise: promiseText(env) });
   }
 
   return json({ ok: true });

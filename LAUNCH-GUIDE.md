@@ -79,7 +79,7 @@ This keeps a copy of every lead inside Cloudflare, so nothing is lost even if Fo
 
 1. Open your `pages.dev` site. Click any neighbourhood, then **Get my street-level snapshot**.
 2. Fill in the form with your own details and a real address. Pick a timeline. Tick consent. Submit.
-3. You should see "Received. Your snapshot is on its way…"
+3. You should see "Received. Your snapshot is built from the actual sales around your address and will reach you within one business day…"
 4. In Follow Up Boss, look for a new person with your details. Open them: the tags should include `Ironclad-Website`, `Seller`, `Heatmap-Lead`, the neighbourhood (e.g. `Area-Quispamsis`), a timeline tag, `Hot-Seller` if you picked 0–6 months, and `Snapshot-Manual` (because the snapshot engine isn't switched on yet — Part 8).
 5. Test the buyer form (Buy section → **Send me matches**) and the Pulse signup (red band). Each should appear in FUB with `Buyer` / `KV-Pulse-Subscriber` tags.
 
@@ -259,6 +259,21 @@ GitHub → `public/index.html` → pencil → find the sentence (Ctrl/Cmd+F) →
 | `Referral` | Address/area outside Sussex–Saint John — refer it out |
 | `Snapshot-Sent` | Engine emailed the snapshot; FUB note has the range |
 | `Snapshot-Manual` | Engine couldn't — send one by hand; note says why |
+| `Snapshot-Promised` | The client was emailed an acknowledgement with the timeframe; the note has a "Compose it" link |
+| `Snapshot-Ack-Failed` | The acknowledgement email could not be sent; the note says why |
+| `Snapshot-Composed` | You built and sent this one through the Snapshot Composer |
+
+### Sending a snapshot by hand (the Snapshot Composer)
+NBREB keeps sold data inside Matrix, so snapshots are built by you, with the composer doing the busywork.
+
+1. A seller submits the form. They see the timeframe on the page and get an acknowledgement email with the same timeframe. The lead lands in Follow Up Boss tagged `Snapshot-Manual`, with a **Compose it** link in the note.
+2. In Matrix, run the sold search for that address and export the results as a CSV. Include at least **Sold Price**; Address, Bedrooms, Style, DOM and Sold Date are read too if present.
+3. Click the **Compose it** link. Name, email and address are already filled in. (First time on a new device, open `https://ironcladrealty.ca/api/composer?key=YOUR-KEY` once; that browser then remembers the key.)
+4. Choose the CSV file, or copy the rows with their header row and paste them. The composer says which columns it read and what it skipped.
+5. Press **Look up competition** to fill in the homes currently for sale within 2 km.
+6. **Preview**, then **Send snapshot**. The email goes to the client and the range and comps are logged to Follow Up Boss.
+
+The client email never shows street names unless you choose "Comps with street names" for that send.
 
 ### If something breaks
 - **Site looks wrong after an edit:** Cloudflare → **ironclad-site** → **Deployments** → find the last good one → **⋯** → **Rollback to this deployment**. Instant.
@@ -274,6 +289,7 @@ GitHub → `public/index.html` → pencil → find the sentence (Ctrl/Cmd+F) →
 | Pages | `RESEND_API_KEY` | Email sending (for snapshots) |
 | Pages | `SNAPSHOT_ENABLED` | `true` to run the engine |
 | Pages | `SNAPSHOT_FROM` | Sender name/address for snapshots |
+| Pages | `SNAPSHOT_PROMISE` | When a hand-built snapshot arrives. Default `within one business day`. Must read naturally after "You'll have it …" |
 | Pages | `SHOW_COMP_DETAILS` | `true` to show street names on comps |
 | Pages | `ALLOWED_ORIGIN` | Optional; `https://ironcladrealty.ca` to lock the form to your domain |
 | Pages binding | `LEADS` | KV namespace for lead backups |

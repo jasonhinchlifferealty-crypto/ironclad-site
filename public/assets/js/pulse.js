@@ -222,7 +222,7 @@
     leadForm.type.value = seller ? "seller" : "buyer";
     $("#leadEyebrow").textContent = seller ? "Street-Level Equity Snapshot" : "Buyer matches";
     $("#leadTitle").textContent = seller ? "Where's the house?" : "What are you looking for?";
-    $("#leadIntro").textContent = seller ? "Four fields. The snapshot goes to your email; the timeline tells us how to follow up." : "Tell us where and how much. Matches come by email as they list, with the pulse numbers beside each one.";
+    $("#leadIntro").textContent = seller ? "Four fields. We build the snapshot for your address and email it to you; the timeline tells us how to follow up." : "Tell us where and how much. Matches come by email as they list, with the pulse numbers beside each one.";
     $("#addressField").hidden = !seller; $("#lAddress").required = seller;
     $("#areasField").hidden = seller; $("#budgetField").hidden = seller;
     $("#timelineVerb").textContent = seller ? "selling" : "buying";
@@ -266,10 +266,10 @@
     data.source = data.type === "seller" ? "Heatmap-Lead" : "Buyer-Lead"; data.page = location.href;
     btn.disabled = true; btn.textContent = "Sending…";
     if (window.ironcladConvert) window.ironcladConvert();
-    post("/api/lead", data).then(function () {
+    post("/api/lead", data).then(function (j) {
       leadForm.reset();
       showMsg(msg, data.type === "seller"
-        ? "Received. Your snapshot is on its way to " + data.email + ". If we need to check anything about the address, we'll call."
+        ? "Received. Your snapshot is built from the actual sales around your address and will reach " + data.email + " " + ((j && j.promise) || "within one business day") + ". If we need to check anything about the address, we'll call."
         : "Received. First matches go out within one business day to " + data.email + ".", true);
       btn.textContent = "Sent";
     }).catch(function (err) {
