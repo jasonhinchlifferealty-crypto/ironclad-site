@@ -267,9 +267,9 @@ GitHub → `public/index.html` → pencil → find the sentence (Ctrl/Cmd+F) →
 NBREB keeps sold data inside Matrix, so snapshots are built by you, with the composer doing the busywork.
 
 1. A seller submits the form. They see the timeframe on the page and get an acknowledgement email with the same timeframe. The lead lands in Follow Up Boss tagged `Snapshot-Manual`, with a **Compose it** link in the note.
-2. In Matrix, run the sold search for that address and export the results as a CSV. Include at least **Sold Price**; Address, Bedrooms, Style, DOM and Sold Date are read too if present.
+2. In Matrix, run the sold search for that address, tick the comps you want, open the **client full report**, and print it to one PDF (Print, then "Save as PDF"). NBREB does not allow sold prices in CSV exports or in the results grid, so the full report is the source. The client report is preferred because it carries no seller names or member remarks; the member full report also works.
 3. Click the **Compose it** link. Name, email and address are already filled in. (First time on a new device, open `https://ironcladrealty.ca/api/composer?key=YOUR-KEY` once; that browser then remembers the key.)
-4. Choose the CSV file, or copy the rows with their header row and paste them. The composer says which columns it read and what it skipped.
+4. Choose the PDF. Each sold listing becomes a row: sale price, address, bedrooms, style and days on market. The PDF is read inside your browser and is never uploaded. The composer says what it imported and anything the report did not show.
 5. Press **Look up competition** to fill in the homes currently for sale within 2 km.
 6. **Preview**, then **Send snapshot**. The email goes to the client and the range and comps are logged to Follow Up Boss.
 

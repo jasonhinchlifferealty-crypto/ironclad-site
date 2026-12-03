@@ -143,7 +143,7 @@ const PAGE = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-
 <div class="cols">
   <div>
     <h1 class="h2">Compose a snapshot.</h1>
-    <p style="color:var(--muted);margin-top:8px">Import the comps you exported from Matrix, check them, preview, then send. Everything logs to Follow Up Boss.</p>
+    <p style="color:var(--muted);margin-top:8px">Import your Matrix report, check the comps, preview, then send. Everything logs to Follow Up Boss.</p>
 
     <h3 class="label" style="margin:22px 0 10px">1 · Client &amp; property</h3>
     <div class="row2">
@@ -154,13 +154,14 @@ const PAGE = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-
 
     <h3 class="label" style="margin:22px 0 10px">2 · Import comps from Matrix</h3>
     <div class="importbox">
-      <p class="note" style="margin:0 0 10px">Export your sold search from Matrix as a CSV, then choose the file, or copy the rows (header row included) and paste them below. The export stays in this browser; only the comp rows you see are used.</p>
-      <textarea id="cPaste" placeholder="Paste the exported rows here, header row first"></textarea>
-      <div class="acts">
-        <button class="btn btn-secondary" type="button" onclick="importPaste()">Import pasted rows</button>
-        <span class="note">or</span>
-        <input type="file" id="cFile" accept=".csv,.tsv,.txt,text/csv">
+      <p class="note" style="margin:0 0 10px">In Matrix, tick your sold comps, open the <strong>client full report</strong> (the member full report works too), and print it to one PDF. Choose that PDF here and each sold listing becomes a row. The report is read inside this browser and never uploaded; only the comp rows you see below are used.</p>
+      <div class="acts" style="margin-top:0">
+        <input type="file" id="cFile" accept=".pdf,application/pdf,.csv,.tsv,.txt,text/csv">
       </div>
+      <details style="margin-top:12px"><summary class="note" style="cursor:pointer">Or paste text instead (a table with a Sold Price column, or the text of a full report)</summary>
+        <textarea id="cPaste" style="margin-top:8px" placeholder="Paste here"></textarea>
+        <div class="acts"><button class="btn btn-secondary" type="button" onclick="importPaste()">Import pasted text</button></div>
+      </details>
       <div class="msg" id="impMsg"></div>
     </div>
 
@@ -319,7 +320,7 @@ function importText(text){
     out.push({ street: street, price: Math.round(price), beds: beds == null ? '' : beds, type: m.type >= 0 ? String(r[m.type] || '').trim() : '', dom: dom });
   });
   if (!out.length) { impMsg('The file was read, but no row had a sold price above zero. Nothing was imported.', false); return; }
-  $id('rows').innerHTML = ''; out.forEach(addRow); calc();
+  fillRows(out);
   var used = [['price', 'sold price'], ['street', 'street'], ['beds', 'beds'], ['type', 'type'], ['dom', 'days on market']]
     .map(function(p){ return m[p[0]] >= 0 ? '“' + head[m[p[0]]] + '” as ' + p[1] : null; }).filter(Boolean);
   if (m.street < 0 && m.stName >= 0) used.push('street number and name as street');
@@ -329,19 +330,110 @@ function importText(text){
   if (missing.length) lines.push('Not found in the export (left blank): ' + missing.join(', ') + '.');
   if (notSold) lines.push('Skipped ' + notSold + ' row' + (notSold === 1 ? '' : 's') + ' that ' + (notSold === 1 ? 'was' : 'were') + ' not marked sold.');
   if (noPrice) lines.push('Skipped ' + noPrice + ' row' + (noPrice === 1 ? '' : 's') + ' with no sold price.');
-  if (oldest != null) {
-    var months = Math.max(1, Math.ceil((Date.now() - oldest) / (30.44 * 86400000)));
-    if (months <= 36) { $id('cMonths').value = months; lines.push('Oldest sale is about ' + months + ' month' + (months === 1 ? '' : 's') + ' back, so “Months of sales” is set to ' + months + '.'); }
-  }
+  monthsNote(oldest, lines);
   lines.push('Check the rows and the search radius before you send.');
   impMsg(lines.join('\n'), true);
 }
-function importPaste(){ importText(v('cPaste')); }
+function fillRows(out){ $id('rows').innerHTML = ''; out.forEach(addRow); calc(); }
+function monthsNote(oldest, lines){
+  if (oldest == null) return;
+  var months = Math.max(1, Math.ceil((Date.now() - oldest) / (30.44 * 86400000)));
+  if (months <= 36) { $id('cMonths').value = months; lines.push('Oldest sale is about ' + months + ' month' + (months === 1 ? '' : 's') + ' back, so “Months of sales” is set to ' + months + '.'); }
+}
+
+/* ---------- Matrix member full report (PDF, or its pasted text) ---------- */
+var MON = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
+function reportDate(str){ var m = /(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(str || ''); if (!m || MON[m[2].toLowerCase()] == null) return null; return new Date(+m[3], MON[m[2].toLowerCase()], +m[1]).getTime(); }
+function field(chunk, label){
+  // value of "Label: value" up to the end of that line, or to the next label sharing the line
+  var m = new RegExp(label + ':[ \\t]*([^\\n]*)').exec(chunk); if (!m) return '';
+  return m[1].replace(NEXT_LABEL, '').trim();
+}
+// Labels that sit in the report's right-hand column, on the same printed line as the value we want.
+var NEXT_LABEL = /(?:^|\s+)(?:Foundation|Basement|Exterior Features|Exterior|Roof|Sewer|Services|Garage Type|Garage Details|Garage|Land Features|Status|MLS®? ?#|Year Built\/Desc|Sale Type|County|Sub-District|Total Finish SQFTG|Zoning|Possession|Exp Date|CDOM|Bathrooms|Waterfront Features|Waterfront YN|PCDS|Sign|Phone|Company):.*$/;
+function looksLikeReport(text){ return /Sale Price:/i.test(text) && /MLS®?\s*#:/i.test(text) && /Days On Market:/i.test(text); }
+function parseReport(text){
+  text = String(text || '').replace(/\r/g, '').replace(/\u00a0/g, ' ');
+  // One chunk per listing: each listing's first page opens with a "List Price ... MLS® #" line.
+  var starts = [], re = /List Price:[^\n]*MLS®?\s*#:/gi, m;
+  while ((m = re.exec(text))) starts.push(m.index);
+  if (!starts.length) { re = /MLS®?\s*#:\s*[A-Z]{0,3}\d+/gi; while ((m = re.exec(text))) starts.push(m.index); }
+  var out = [], notSold = 0, oldest = null, gaps = [];
+  starts.forEach(function(at, i){
+    var chunk = text.slice(at, i + 1 < starts.length ? starts[i + 1] : text.length);
+    var status = field(chunk, 'Status');
+    var pm = /Sale Price:\s*\$?\s*([\d,]+(?:\.\d+)?)/i.exec(chunk);
+    var price = pm ? cleanNum(pm[1]) : null;
+    if (!(price > 0) || (status && !/sold|closed/i.test(status))) { notSold++; return; }
+    var street = field(chunk, 'Address');
+    var city = field(chunk, 'Municipality').split(',')[0].trim();
+    var bm = /Bedrooms:\s*(\d+)\s*(?:\\\s*(\d+))?/.exec(chunk);
+    var beds = bm ? (+bm[1]) + (bm[2] ? +bm[2] : 0) : null;
+    var dm = /Days On Market:\s*(\d+)/i.exec(chunk);
+    var arch = field(chunk, 'Architectural Style'), level = field(chunk, 'Level Type');
+    var type = arch || (/^1 level$/i.test(level) ? 'One-level home' : (level ? level + ' home' : ''));
+    // Date the sale went firm. The member report prints it; the client report does not, but there
+    // list date plus days on market lands on the same day. Closing date is the last resort.
+    var closed = reportDate((/Firm \(Pending Sold\) Date\s*([^\n]*)/.exec(chunk) || [])[1]);
+    if (closed == null && dm) { var listed = reportDate(field(chunk, 'List Date')); if (listed != null) closed = listed + (+dm[1]) * 86400000; }
+    if (closed == null) closed = reportDate(field(chunk, 'Closed Date'));
+    if (closed != null && (oldest == null || closed < oldest)) oldest = closed;
+    var label = street || ((/MLS®?\s*#:\s*(\S+)/.exec(chunk) || [])[1] || 'a listing');
+    var miss = []; if (!street) miss.push('address'); if (beds == null) miss.push('beds'); if (!dm) miss.push('days on market'); if (!type) miss.push('type');
+    if (miss.length) gaps.push(label + ' (no ' + miss.join(', ') + ')');
+    out.push({ street: street + (street && city ? ', ' + city : ''), price: Math.round(price), beds: beds == null ? '' : beds, type: type, dom: dm ? +dm[1] : null });
+  });
+  return { rows: out, notSold: notSold, oldest: oldest, gaps: gaps, found: starts.length };
+}
+function importReport(text, pages){
+  var r = parseReport(text);
+  if (!r.found) { impMsg('This does not look like a Matrix client or member full report: no “List Price … MLS® #” lines were found. Print the client full report to PDF and choose that file.', false); return; }
+  if (!r.rows.length) { impMsg('Found ' + r.found + ' listing' + (r.found === 1 ? '' : 's') + ' in the report, but none had a sale price. Nothing was imported. Use sold listings for a snapshot.', false); return; }
+  fillRows(r.rows);
+  var lines = ['Imported ' + r.rows.length + ' sold comp' + (r.rows.length === 1 ? '' : 's') + ' from the report' + (pages ? ' (' + pages + ' pages)' : '') + '.'];
+  if (r.notSold) lines.push('Skipped ' + r.notSold + ' listing' + (r.notSold === 1 ? '' : 's') + ' with no sale price.');
+  if (r.gaps.length) lines.push('Left blank because the report did not show it: ' + r.gaps.join('; ') + '.');
+  monthsNote(r.oldest, lines);
+  lines.push('Check the rows and the search radius before you send.');
+  impMsg(lines.join('\n'), true);
+}
+function pageText(items){
+  // Rebuild reading order: group text by its height on the page, then left to right.
+  var rows = [];
+  items.forEach(function(it){
+    if (!it.str || !it.str.trim()) return;
+    var x = it.transform[4], y = it.transform[5], row = null;
+    for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - y) <= 2.5) { row = rows[i]; break; }
+    if (!row) { row = { y: y, parts: [] }; rows.push(row); }
+    row.parts.push({ x: x, s: it.str });
+  });
+  rows.sort(function(a, b){ return b.y - a.y; });
+  return rows.map(function(r){ r.parts.sort(function(a, b){ return a.x - b.x; }); return r.parts.map(function(p){ return p.s; }).join(' ').replace(/\s+/g, ' ').trim(); }).join('\n');
+}
+function importPdf(file){
+  impMsg('Reading ' + file.name + '…', true);
+  var lib;
+  import('/assets/vendor/pdfjs/pdf.min.js').then(function(mod){
+    lib = mod; lib.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdfjs/pdf.worker.min.js';
+    return file.arrayBuffer();
+  }).then(function(buf){ return lib.getDocument({ data: buf }).promise; }).then(function(doc){
+    var chain = Promise.resolve(), texts = [];
+    for (var n = 1; n <= doc.numPages; n++) (function(n){
+      chain = chain.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){ texts.push(pageText(tc.items)); });
+    })(n);
+    return chain.then(function(){ return { text: texts.join('\n'), pages: doc.numPages }; });
+  }).then(function(r){
+    if (r.text.replace(/\s/g, '').length < 40) { impMsg('This PDF has no readable text (it may have been saved as pictures). In Matrix, use Print and choose “Save as PDF” as the printer, then try again.', false); return; }
+    importReport(r.text, r.pages);
+  }).catch(function(e){ impMsg('That PDF could not be read (' + (e && e.message ? e.message : e) + '). You can still type the comps into the rows below.', false); });
+}
+function importPaste(){ var t = v('cPaste'); if (looksLikeReport(t)) importReport(t, 0); else importText(t); }
 $id('cFile').addEventListener('change', function(){
   var f = this.files && this.files[0]; if (!f) return;
-  if (/\.(xlsx?|xlsm)$/i.test(f.name)) { impMsg('That is an Excel workbook. In Excel choose File → Save As → CSV, or select the rows, copy, and paste them in the box above.', false); this.value = ''; return; }
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { importPdf(f); return; }
+  if (/\.(xlsx?|xlsm)$/i.test(f.name)) { impMsg('That is an Excel workbook. In Excel choose File → Save As → CSV, then choose that file.', false); this.value = ''; return; }
   var r = new FileReader();
-  r.onload = function(){ $id('cPaste').value = String(r.result || ''); importText(r.result); };
+  r.onload = function(){ var t = String(r.result || ''); if (looksLikeReport(t)) importReport(t, 0); else importText(t); };
   r.onerror = function(){ impMsg('That file could not be read. Try copying the rows and pasting them instead.', false); };
   r.readAsText(f);
 });
