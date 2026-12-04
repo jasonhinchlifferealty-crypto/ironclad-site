@@ -289,7 +289,7 @@ The client email never shows street names unless you choose "Comps with street n
 | Pages | `RESEND_API_KEY` | Email sending (for snapshots) |
 | Pages | `SNAPSHOT_ENABLED` | `true` to run the engine |
 | Pages | `SNAPSHOT_FROM` | Sender name/address for snapshots |
-| Pages | `SNAPSHOT_PROMISE` | When a hand-built snapshot arrives. Default `within one business day`. Must read naturally after "You'll have it …" |
+| Pages | `SNAPSHOT_PROMISE` | When a hand-built snapshot arrives. Default `within one business day`. Must read naturally after "You'll have it …". The homepage snapshot section and the Google ad also say "one business day" in fixed text, so change those too if you change this |
 | Pages | `SHOW_COMP_DETAILS` | `true` to show street names on comps |
 | Pages | `ALLOWED_ORIGIN` | Optional; `https://ironcladrealty.ca` to lock the form to your domain |
 | Pages binding | `LEADS` | KV namespace for lead backups |
