@@ -1,26 +1,43 @@
 /* Ironclad — heat.js
-   Metric-selectable continuous heat field over the Pulse map. Every listing radiates
-   Gaussian influence in pixel space; each on-screen sample blends nearby listings into a
-   weighted value, and the paint's OPACITY carries confidence: dense data reads solid,
-   thin data fades, no data is transparent. No interpolation across true voids — where
-   nothing is known, nothing is drawn. Inert unless listingsEnabled. */
+   Metric-selectable heat field over the Pulse map. Colour is drawn only close to an
+   actual home for sale: the REACH is a distance from the NEAREST home, so a town with
+   fifty listings spreads no further than a single house does. Neighbouring homes merge
+   into one smooth shape; inside it, nearby homes blend into a weighted value. The scale
+   has four colour stops and the paint gets stronger toward the hot end, so the hottest
+   areas are the first thing the eye finds; a lone home reads fainter than a cluster.
+   Where nothing is listed, nothing is drawn. Inert unless listingsEnabled. */
 (function () {
   "use strict";
   var C = window.IRONCLAD || {};
-  var SIGMA = 30;            // kernel radius in px — visual smoothness, zoom-independent
-  var STEP = 5;              // sample every N px, canvas-smoothed upscale
-  var CONF_FULL = 2.2;       // effective listings for full opacity (value metrics)
-  var CONF_MIN = 0.55;       // below this, draw nothing
+  var REACH_M = 850;         // colour extends at most this far (metres) from the nearest home…
+  var REACH_MIN_PX = 16;     // …but never less than this on screen, so towns still read as patches at the region view
+  var REACH_MAX_PX = 110;    // …and never more than this on screen, so the reach tapers as you zoom in past town level
+  var BODY = 0.8;            // a lone home fills this fraction of the reach; neighbours close the gaps between them, up to the full reach
+  var EDGE_START = 0.5;      // fraction of the reach where the fade-out begins
+  var CONF_FULL = 2.2;       // effective listings for full solidity: one home alone reads a little fainter than a cluster
+  var ALPHA_COOL = 0.42;     // paint strength at the cool end of the scale, strong enough to see over the base map…
+  var ALPHA_HOT = 0.78;      // …and at the hot end, so the hottest areas are the first thing the eye finds
   var METRICS = {
-    price: { label: "Price", legend: ["cheaper", "pricier"], v: function (l) { return l.price; } },
-    dom:   { label: "Days listed", legend: ["slower", "faster"], invert: true, v: function (l) { return l.dom; } }, // fast-selling = hot = red
+    price: { label: "Price", legend: ["cheaper", "pricier"], v: function (l) { return l.price; },
+             fmt: function (x) { return x >= 1e6 ? "$" + (x / 1e6).toFixed(1) + "M" : "$" + Math.round(x / 5000) * 5 + "K"; } },
+    // Days listed is blended on a log scale: a handful of listings that have sat for a year would otherwise push everything else to one end.
+    dom:   { label: "Days listed", legend: ["slower", "faster"], invert: true, v: function (l) { return l.dom == null ? null : Math.log(l.dom + 3); }, // fast-selling = hot
+             fmt: function (x) { var d = Math.max(1, Math.round(Math.exp(x) - 3)); return d + (d === 1 ? " day" : " days"); } },
     count: { label: "Homes", legend: ["sparse", "dense"], v: null } // density itself
   };
   var state = { metric: null, map: null, data: null, canvas: null, raf: null };
 
+  // Colour scale: straw, amber, Ironclad red, deep red
+  var STOPS = [[0, 0xf0, 0xcf, 0x66], [0.35, 0xf5, 0x9e, 0x1f], [0.68, 0xEC, 0x30, 0x13], [1, 0x8f, 0x10, 0x05]];
   function ramp(t) {
     t = Math.max(0, Math.min(1, t));
-    return [Math.round(0xEC * t + 0x9a * (1 - t)), Math.round(0x30 * t + 0x97 * (1 - t)), Math.round(0x13 * t + 0x94 * (1 - t))];
+    for (var i = 1; i < STOPS.length; i++) {
+      if (t <= STOPS[i][0]) {
+        var a = STOPS[i - 1], b = STOPS[i], f = (t - a[0]) / (b[0] - a[0]);
+        return [Math.round(a[1] + (b[1] - a[1]) * f), Math.round(a[2] + (b[2] - a[2]) * f), Math.round(a[3] + (b[3] - a[3]) * f)];
+      }
+    }
+    var z = STOPS[STOPS.length - 1]; return [z[1], z[2], z[3]];
   }
 
   function render() {
@@ -34,6 +51,13 @@
     var ctx = cv.getContext("2d");
     ctx.clearRect(0, 0, size.x, size.y);
 
+    // How far colour may reach, in screen px at this zoom (a real distance, clamped both ways).
+    var mPerPx = 40075016.686 * Math.cos(map.getCenter().lat * Math.PI / 180) / (256 * Math.pow(2, map.getZoom()));
+    var REACH = Math.max(REACH_MIN_PX, Math.min(REACH_MAX_PX, REACH_M / mPerPx));
+    var SIGMA = Math.max(10, REACH * 0.5);                    // blending width for the value itself: the same ground distance at every zoom
+    var STEP = REACH < 14 ? 2 : REACH < 26 ? 3 : REACH < 90 ? 4 : 6;   // finer sampling when the patches are small
+    var PAD = Math.max(REACH * 1.5, SIGMA * 3);               // neighbours that can influence a sample
+
     // project listings to container px; coarse-bucket for neighbour lookup
     var pts = [];
     state.data.forEach(function (l) {
@@ -42,11 +66,11 @@
       var v = M.v ? M.v(l) : 1;
       if (M.v && v == null) return;
       var p = map.latLngToContainerPoint([l.lat, l.lng]);
-      if (p.x < -SIGMA * 3 || p.y < -SIGMA * 3 || p.x > size.x + SIGMA * 3 || p.y > size.y + SIGMA * 3) return;
+      if (p.x < -PAD || p.y < -PAD || p.x > size.x + PAD || p.y > size.y + PAD) return;
       pts.push({ x: p.x, y: p.y, v: v });
     });
     if (!pts.length) return;
-    var CELL = SIGMA * 3, buckets = {};
+    var CELL = PAD, buckets = {};
     pts.forEach(function (p) {
       var k = Math.floor(p.x / CELL) + ":" + Math.floor(p.y / CELL);
       (buckets[k] || (buckets[k] = [])).push(p);
@@ -58,49 +82,66 @@
       }
       return out;
     }
-    var inv2s2 = 1 / (2 * SIGMA * SIGMA), R2 = 9 * SIGMA * SIGMA;
+    var inv2s2 = 1 / (2 * SIGMA * SIGMA), R2 = PAD * PAD, REACH2 = REACH * REACH, K = REACH * 0.15;
     var cols = Math.ceil(size.x / STEP), rows = Math.ceil(size.y / STEP);
-    var val = new Float32Array(cols * rows), conf = new Float32Array(cols * rows);
+    var val = new Float32Array(cols * rows), conf = new Float32Array(cols * rows), dmin = new Float32Array(cols * rows), dsoft = new Float32Array(cols * rows);
     for (var r = 0; r < rows; r++) {
       var y = r * STEP + STEP / 2;
       for (var c = 0; c < cols; c++) {
-        var x = c * STEP + STEP / 2, ws = 0, wv = 0, nb = near(x, y);
+        var x = c * STEP + STEP / 2, ws = 0, wv = 0, se = 0, best = Infinity, nb = near(x, y);
         for (var n = 0; n < nb.length; n++) {
           var dx = nb[n].x - x, dy = nb[n].y - y, d2 = dx * dx + dy * dy;
           if (d2 > R2) continue;
+          if (d2 < best) best = d2;
           var w = Math.exp(-d2 * inv2s2);
           ws += w; wv += w * nb[n].v;
+          se += Math.exp(-Math.sqrt(d2) / K);                 // soft union: nearby homes merge into one smooth shape
         }
-        conf[r * cols + c] = ws;
-        val[r * cols + c] = ws > 0 ? wv / ws : 0;
+        var k2 = r * cols + c;
+        dmin[k2] = best;
+        dsoft[k2] = se > 0 ? -K * Math.log(se) : Infinity;
+        conf[k2] = ws;
+        val[k2] = ws > 0 ? wv / ws : 0;
       }
     }
-    // normalize: percentile band over confident samples (density normalizes on conf itself)
+    // normalize: percentile band over the painted samples (density normalizes on conf itself)
     var samples = [];
-    for (var i2 = 0; i2 < val.length; i2++) if (conf[i2] >= CONF_MIN) samples.push(M.v ? val[i2] : conf[i2]);
+    var BODY_PX = REACH * BODY;
+    for (var i2 = 0; i2 < val.length; i2++) if (dmin[i2] <= REACH2 && dsoft[i2] <= BODY_PX) samples.push(M.v ? val[i2] : conf[i2]);
     if (!samples.length) return;
     samples.sort(function (a, b) { return a - b; });
     var lo = samples[Math.floor(samples.length * 0.05)], hi = samples[Math.floor(samples.length * 0.95)] || samples[samples.length - 1];
     if (hi === lo) hi = lo + 1;
     var off = document.createElement("canvas"); off.width = cols; off.height = rows;
     var octx = off.getContext("2d"), img = octx.createImageData(cols, rows);
+    var e0 = REACH * EDGE_START, eSpan = BODY_PX - e0, c0 = REACH * 0.88, cSpan = REACH - c0;
+    var closeFade = Math.max(0.7, Math.min(1, 64 / REACH));    // zoomed right in, the patches are large: paint them lighter so street names stay readable
     for (var i3 = 0; i3 < val.length; i3++) {
-      var cf = conf[i3];
-      if (cf < CONF_MIN) continue;
+      if (dmin[i3] > REACH2 || dsoft[i3] > BODY_PX) continue;  // outside the shape, or further than the reach from every home: leave the map bare
+      var cf = conf[i3], d = Math.max(0, dsoft[i3]), dn = Math.sqrt(dmin[i3]);
       var t = ((M.v ? val[i3] : cf) - lo) / (hi - lo);
       if (M.invert) t = 1 - t;
       var rgb = ramp(t);
-      var a = Math.min(1, cf / CONF_FULL) * 0.55;
+      var u = d <= e0 ? 0 : (d - e0) / eSpan, edge = 1 - u * u * (3 - 2 * u);   // smooth fade toward the edge of the shape
+      if (dn > c0) { var u2 = (dn - c0) / cSpan; edge *= 1 - u2 * u2 * (3 - 2 * u2); }   // and a hard stop at the reach itself
+      var tc = Math.max(0, Math.min(1, t));
+      var a = edge * (0.62 + 0.38 * Math.min(1, cf / CONF_FULL)) * (ALPHA_COOL + (ALPHA_HOT - ALPHA_COOL) * tc) * closeFade;
       img.data[i3 * 4] = rgb[0]; img.data[i3 * 4 + 1] = rgb[1]; img.data[i3 * 4 + 2] = rgb[2];
       img.data[i3 * 4 + 3] = Math.round(a * 255);
     }
     octx.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
     ctx.drawImage(off, 0, 0, size.x, size.y);
-    // No polygon stencil: the confidence fade alone shapes the field, so edges follow listings, not drawn boxes.
+    // No polygon stencil: the reach alone shapes the field, so edges follow listings, not drawn boxes.
     var lg = document.getElementById("heatLegend");
-    if (lg) { lg.hidden = false; document.getElementById("heatLegendLo").textContent = M.legend[0]; document.getElementById("heatLegendHi").textContent = M.legend[1]; }
-    window.__heatDbg = { pts: pts.length, cols: cols, rows: rows, confident: samples.length };
+    if (lg) {
+      // The scale is set by what is on screen, so the legend says what its two ends stand for in this view.
+      var coolV = M.invert ? hi : lo, hotV = M.invert ? lo : hi;
+      lg.hidden = false;
+      document.getElementById("heatLegendLo").textContent = M.legend[0] + (M.fmt ? " " + M.fmt(coolV) : "");
+      document.getElementById("heatLegendHi").textContent = (M.fmt ? M.fmt(hotV) + " " : "") + M.legend[1];
+    }
+    window.__heatDbg = { pts: pts.length, cols: cols, rows: rows, confident: samples.length, reachPx: REACH, mPerPx: mPerPx };
   }
   function scheduleRender() { if (state.raf) cancelAnimationFrame(state.raf); state.raf = requestAnimationFrame(render); }
   function clearField() {
@@ -185,7 +226,7 @@
       ctl.innerHTML = '<span class="heat-ctl-label">Heat</span>' +
         '<button data-hm="" class="on">Off</button>' +
         Object.keys(METRICS).map(function (k) { return '<button data-hm="' + k + '">' + METRICS[k].label + '</button>'; }).join('') +
-        '<span class="heat-legend" id="heatLegend" hidden><i style="background:rgb(' + ramp(0.05).join(',') + ')"></i><span id="heatLegendLo"></span> — <span id="heatLegendHi"></span><i style="background:rgb(' + ramp(0.95).join(',') + ')"></i></span>';
+        '<span class="heat-legend" id="heatLegend" hidden><span id="heatLegendLo"></span><i style="width:72px;background:linear-gradient(to right,' + STOPS.map(function (p) { return 'rgb(' + p[1] + ',' + p[2] + ',' + p[3] + ') ' + Math.round(p[0] * 100) + '%'; }).join(',') + ')"></i><span id="heatLegendHi"></span></span>';
       document.querySelector(".pulse-map").appendChild(ctl);
       // "Show" chips: Homes by default; Multi-family, Land and Commercial add their dots when clicked.
       var kindRow = document.createElement("div");

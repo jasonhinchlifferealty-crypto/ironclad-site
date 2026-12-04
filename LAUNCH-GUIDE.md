@@ -231,6 +231,20 @@ Gmail needs a one-time "app password" to do this:
 
 ## Maintenance
 
+### Tuning the heat map
+
+The heat layer's look is set by a handful of numbers at the top of `public/assets/js/heat.js`. Change one, upload the file, and bump the `?v=` number on the `heat.js` line near the bottom of `public/index.html` so browsers fetch the new copy.
+
+| Setting | What it does | Now |
+|---|---|---|
+| `REACH_M` | How far colour reaches from the nearest home, in metres, at town zoom | 850 |
+| `REACH_MAX_PX` | Cap on that reach on screen, which makes it taper as you zoom in past town level (about 490 m at street level) | 110 |
+| `REACH_MIN_PX` | Smallest patch on screen, so homes stay visible at the region view (about 2 to 3 km of ground there) | 16 |
+| `ALPHA_COOL` / `ALPHA_HOT` | Paint strength at the cheap end and the expensive end | 0.42 / 0.78 |
+| `STOPS` | The colours of the scale: straw, amber, red, deep red | |
+
+The scale is relative to whatever is on screen, which is why the legend shows the dollar (or days) figures its two ends stand for in the current view.
+
 ### Monthly data update (until Repliers feeds the map live)
 1. GitHub → `public/data/pulse.json` → pencil.
 2. Change `"period"` (e.g. `"August 2026"`) and `"updated"` (e.g. `"2026-09-01"`).
