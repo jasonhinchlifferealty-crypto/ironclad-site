@@ -14,7 +14,6 @@
   var METRICS = {
     price: { label: "Price", legend: ["cheaper", "pricier"], v: function (l) { return l.price; } },
     dom:   { label: "Days listed", legend: ["slower", "faster"], invert: true, v: function (l) { return l.dom; } }, // fast-selling = hot = red
-    cuts:  { label: "Price cuts", legend: ["few cuts", "many cuts"], v: function (l) { return l.cut ? 1 : 0; } },
     count: { label: "Homes", legend: ["sparse", "dense"], v: null } // density itself
   };
   var state = { metric: null, map: null, data: null, canvas: null, raf: null };
@@ -39,6 +38,7 @@
     var pts = [];
     state.data.forEach(function (l) {
       if (l.lat == null || l.lng == null || !l.price) return;
+      if (l.kind && l.kind !== "home") return;   // land, commercial and multi-family keep their dots but never colour the field
       var v = M.v ? M.v(l) : 1;
       if (M.v && v == null) return;
       var p = map.latLngToContainerPoint([l.lat, l.lng]);
@@ -122,8 +122,10 @@
     var d = z >= 13 ? 9 : z >= 12 ? 7 : z >= 10.5 ? 5 : 4; // dot size grows as you approach
     var n = 0;
     dots.hit = [];
+    var K = window.IroncladKinds;
     state.data.forEach(function (l) {
       if (l.lat == null || l.lng == null) return;
+      if (K && !K.shows(l)) return;                               // only the kinds switched on in the "Show" chips
       var p = map.latLngToContainerPoint([l.lat, l.lng]);
       if (p.x < -10 || p.y < -10 || p.x > size.x + 10 || p.y > size.y + 10) return;
       var x = Math.round(p.x), y = Math.round(p.y), h = Math.floor(d / 2);
@@ -131,6 +133,11 @@
       ctx.fillRect(x - h - 1, y - h - 1, d + 2, d + 2);         // white ring — same species as the pins
       ctx.fillStyle = "#EC3013";
       ctx.fillRect(x - h, y - h, d, d);                          // Ironclad red
+      if (l.kind && l.kind !== "home") {                          // land, commercial, multi-family: hollow, so a $40K lot never reads as a $40K house
+        var inset = d >= 7 ? 2 : 1;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(x - h + inset, y - h + inset, d - inset * 2, d - inset * 2);
+      }
       dots.hit.push({ x: x, y: y, l: l });
       n++;
     });
@@ -158,7 +165,7 @@
         if (!best) return;
         var l = best.l;
         if (window.IroncladListings && window.IroncladListings.showCard) {
-          window.IroncladListings.showCard(map, l, state.data);
+          window.IroncladListings.showCard(map, l, window.IroncladKinds ? window.IroncladKinds.visible(state.data) : state.data);
           return;
         }
         var img = l.images && l.images.length ? '<img src="' + (C.listingImageBase || "https://cdn.repliers.io/") + l.images[0] + '?class=small" alt="" style="width:100%;height:110px;object-fit:cover;display:block">' : "";
@@ -180,9 +187,20 @@
         Object.keys(METRICS).map(function (k) { return '<button data-hm="' + k + '">' + METRICS[k].label + '</button>'; }).join('') +
         '<span class="heat-legend" id="heatLegend" hidden><i style="background:rgb(' + ramp(0.05).join(',') + ')"></i><span id="heatLegendLo"></span> — <span id="heatLegendHi"></span><i style="background:rgb(' + ramp(0.95).join(',') + ')"></i></span>';
       document.querySelector(".pulse-map").appendChild(ctl);
+      // "Show" chips: Homes by default; Multi-family, Land and Commercial add their dots when clicked.
+      var kindRow = document.createElement("div");
+      kindRow.className = "kind-row";
+      ctl.appendChild(kindRow);
+      ensureData().then(function () {
+        var K = window.IroncladKinds; if (!K) return;
+        function drawChips() { kindRow.innerHTML = '<span class="heat-ctl-label">Show</span>' + K.chipsHTML(state.data); }
+        drawChips();
+        K.onChange(function () { drawChips(); renderDots(); });
+        renderDots();
+      });
       ctl.addEventListener("click", function (e) {
         var b = e.target.closest("button[data-hm]"); if (!b) return;
-        ctl.querySelectorAll("button").forEach(function (x) { x.classList.remove("on"); });
+        ctl.querySelectorAll("button[data-hm]").forEach(function (x) { x.classList.remove("on"); });
         b.classList.add("on");
         var m = b.getAttribute("data-hm");
         state.metric = m || null;

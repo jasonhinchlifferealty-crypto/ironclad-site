@@ -20,6 +20,8 @@
  *   score >= 3 hot · 2 active · 1 steady · 0 moderate · < 0 low
  */
 
+import { kindOf, KINDS } from "./_lib/kinds.js";
+
 const REPLIERS = "https://api.repliers.io";
 const CITIES = ["Saint John", "Quispamsis", "Rothesay", "Hampton", "Grand Bay-Westfield", "Sussex", "Sussex Corner", "Penobsquis", "Apohaqui", "Roachville", "Norton", "Bloomfield", "Passekeag", "Nauwigewauk"];
 const CACHE_KEY = "pulse:cache";
@@ -34,7 +36,8 @@ export async function onRequestGet(context) {
   if (!force && env.LEADS) {
     try {
       const cached = await env.LEADS.get(CACHE_KEY, "json");
-      if (cached && (Date.now() - new Date(cached.updated).getTime()) < CACHE_TTL_S * 1000) {
+      // "mix" marks data built after the homes-only fix; anything older is rebuilt at once.
+      if (cached && cached.mix && (Date.now() - new Date(cached.updated).getTime()) < CACHE_TTL_S * 1000) {
         return json(cached);
       }
     } catch {}
@@ -52,7 +55,7 @@ export async function onRequestGet(context) {
     if (env.LEADS) {
       try {
         const stale = await env.LEADS.get(CACHE_KEY, "json");
-        if (stale) { stale.live = false; stale.note = "Live refresh failed; serving last good data."; return json(stale); }
+        if (stale && stale.mix) { stale.live = false; stale.note = "Live refresh failed; serving last good data."; return json(stale); }
       } catch {}
     }
     return json({ live: false, error: "aggregation failed: " + e.message }, 503);
@@ -105,8 +108,13 @@ async function aggregate(env, origin, context) {
     }
   }
 
+  // Statistics are built from residential homes for sale only. Land, commercial property,
+  // multi-family and rentals are counted in "mix" so the split is visible, then left out.
+  const mix = {}; KINDS.forEach(k => mix[k] = 0);
+  const homes = listings.filter(l => { const k = kindOf(l); mix[k] = (mix[k] || 0) + 1; return k === "home"; });
+
   const now = Date.now();
-  const parsed = listings.map(l => {
+  const parsed = homes.map(l => {
     const lat = l.map && parseFloat(l.map.latitude);
     const lng = l.map && parseFloat(l.map.longitude);
     const listDate = l.listDate ? new Date(l.listDate).getTime() : null;
@@ -144,6 +152,8 @@ async function aggregate(env, origin, context) {
     live: true,
     updated: new Date().toISOString(),
     source: "Active listings via MLS® (Repliers)",
+    counted: "Residential homes for sale. Vacant land, commercial, multi-family and rentals are excluded.",
+    mix,
     region: stats(regionAll),
     areas: areasOut
   };

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homes for sale in Sussex Corner, NB — live listings & market pulse | Ironclad Realty Group</title>
-<meta name="description" content="Every active MLS® listing in Sussex Corner, New Brunswick, with live market stats: median asking price, days listed, and price-cut share. Updated continuously. Ironclad Realty Group — Sussex to Saint John.">
+<meta name="description" content="Every active MLS® listing in Sussex Corner, New Brunswick, with live market stats: median asking price, days listed, and new listings. Updated continuously. Ironclad Realty Group — Sussex to Saint John.">
 <link rel="canonical" href="https://ironcladrealty.ca/homes-for-sale/sussex-corner/">
 <meta name="theme-color" content="#201E1D">
 <link rel="icon" href="/assets/img/shield-red.png" type="image/png">
@@ -25,7 +25,7 @@
     <div class="cell"><div class="num" id="aAsk">—</div><div class="k">Median asking</div></div>
     <div class="cell" style="padding-left:20px"><div class="num" id="aActive">—</div><div class="k">Homes for sale</div></div>
     <div class="cell" style="padding-left:20px"><div class="num" id="aDom">—</div><div class="k">Median days listed</div></div>
-    <div class="cell" style="padding-left:20px"><div class="num" id="aRed">—</div><div class="k">With a price cut</div></div>
+    <div class="cell" style="padding-left:20px"><div class="num" id="aNew">—</div><div class="k">New in the last 30 days</div></div>
   </div></div>
 
   <div id="grid" class="lgrid"></div>
@@ -51,7 +51,7 @@
 </div></footer>
 <script src="/assets/js/config.js?v=3.6"></script>
 <script src="/assets/js/track.js?v=3.6"></script>
-<script src="/assets/js/listings.js?v=3.6"></script>
+<script src="/assets/js/listings.js?v=3.14"></script>
 <script>
 (function(){
   var AREA="sussex-corner";
@@ -61,7 +61,7 @@
     document.getElementById("aAsk").textContent=money(s.ask);
     document.getElementById("aActive").textContent=s.active!=null?s.active:"—";
     document.getElementById("aDom").textContent=s.dom!=null?s.dom+" days":"—";
-    document.getElementById("aRed").textContent=s.reducedPct!=null?Math.round(s.reducedPct*100)+"%":"—";
+    document.getElementById("aNew").textContent=s.new30!=null?s.new30:"—";
     if(p.updated&&p.live){var d=new Date(p.updated);document.getElementById("updatedLine").textContent="Live · updated "+d.toLocaleDateString("en-CA",{month:"short",day:"numeric"});}
   }).catch(function(){});
   var C=window.IRONCLAD||{};

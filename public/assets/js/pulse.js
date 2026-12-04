@@ -61,7 +61,7 @@
     $("#rMedian").textContent = money(r.ask);
     $("#rActive").textContent = r.active != null ? r.active.toLocaleString("en-CA") : "—";
     $("#rNew").textContent = r.new30 != null ? r.new30.toLocaleString("en-CA") : "—";
-    $("#rRed").textContent = pct(r.reducedPct);
+    $("#rDom").textContent = r.dom != null ? Math.round(r.dom) + " days" : "—";
   }
 
   /* ---------- neighbourhood list ---------- */
@@ -185,7 +185,6 @@
     $("#dActive").textContent = s.active != null ? s.active : "—";
     $("#dDom").innerHTML = s.dom != null ? s.dom + '<span class="unit">days</span>' : "—";
     $("#dNew").textContent = s.new30 != null ? s.new30 : "—";
-    $("#dRed").textContent = pct(s.reducedPct);
     $("#dRange").textContent = (s.askP25 != null && s.askP75 != null) ? moneyK(s.askP25) + "–" + moneyK(s.askP75) : "—";
     $("#dActivity").textContent = (LEVEL_LABEL[s.activity] || "—") + " market";
     var idx = LEVELS.indexOf(s.activity);

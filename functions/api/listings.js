@@ -4,14 +4,19 @@
  * honouring each listing's own display permissions from the feed:
  *   - permissions.displayPublic === "N"  → excluded entirely
  *   - displayAddressOnInternet === "N"   → street withheld and no map pin (addressOk: false)
+ * Rentals and leases are dropped. Every listing carries `kind` (home, multi, land, commercial, other).
  * Cached in LEADS KV ~30 min (self-expires at 6 h; no history kept).
  * Force refresh: /api/listings?refresh=DIAG_KEY
  */
 
+import { kindOf } from "./_lib/kinds.js";
+
 const REPLIERS = "https://api.repliers.io";
 const CITIES = ["Saint John", "Quispamsis", "Rothesay", "Hampton", "Grand Bay-Westfield", "Sussex", "Sussex Corner", "Penobsquis", "Apohaqui", "Roachville", "Norton", "Bloomfield", "Passekeag", "Nauwigewauk"];
 const COVERAGE = [[[-66.47,45.03],[-65.13,45.03],[-65.13,45.97],[-66.47,45.97],[-66.47,45.03]]]; // geo-fetch box, recomputed from authoritative areas Oct 2026
-const CACHE_KEY = "listings:cache";
+const CACHE_KEY = "listings:all";      // everything for sale: what the map and cards show
+const HOMES_KEY = "listings:cache";    // homes and multi-family only: what buyer matching reads
+                                       // (the quiz match and the daily match-alert worker)
 const FRESH_MS = 30 * 60 * 1000;
 
 export async function onRequestGet(context) {
@@ -30,7 +35,13 @@ export async function onRequestGet(context) {
   if (!data) {
     try {
       data = await build(env, url.origin);
-      if (env.LEADS) { try { await env.LEADS.put(CACHE_KEY, JSON.stringify(data), { expirationTtl: 21600 }); } catch {} }
+      if (env.LEADS) {
+        try { await env.LEADS.put(CACHE_KEY, JSON.stringify(data), { expirationTtl: 21600 }); } catch {}
+        try {
+          const dwellings = data.listings.filter(l => l.kind === "home" || l.kind === "multi");
+          await env.LEADS.put(HOMES_KEY, JSON.stringify({ updated: data.updated, fetchMode: data.fetchMode, listings: dwellings }), { expirationTtl: 21600 });
+        } catch {}
+      }
     } catch (e) {
       if (env.LEADS) { try { const stale = await env.LEADS.get(CACHE_KEY, "json"); if (stale) data = stale; } catch {} }
       if (!data) return json({ error: "listings unavailable: " + e.message }, 503);
@@ -82,6 +93,8 @@ async function build(env, origin) {
   const now = Date.now();
   const listings = [];
   for (const l of raw) {
+    const kind = kindOf(l);
+    if (kind === "lease") continue;      // rentals and leases: the "price" is a rent, not a sale price
     const perm = l.permissions || {};
     if (String(perm.displayPublic || "Y").toUpperCase() === "N") continue;
     if (String(perm.displayInternetEntireListing || "Y").toUpperCase() === "N") continue;
@@ -98,6 +111,7 @@ async function build(env, origin) {
       original: num(l.originalPrice),
       beds: num(d.numBedrooms), baths: num(d.numBathrooms),
       sqft: num(d.sqft),
+      kind,
       type: d.propertyType || "Home",
       style: d.style || "",
       street: addressOk ? [l.address && l.address.streetNumber, l.address && l.address.streetName, l.address && l.address.streetSuffix].filter(Boolean).join(" ") : "",
